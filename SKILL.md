@@ -733,14 +733,35 @@ The Bridge server consumes system resources while running. If the user has switc
 
 If the user confirms they want to stop the Bridge:
 
+> **⚠️ IMPORTANT**: Kill only the process that is **listening** on the port. A plain `lsof -ti :<port>` also returns the connected EasyEDA client, and killing it closes EasyEDA and loses unsaved work.
+
+macOS / Linux:
+
 ```bash
-# Find and stop the bridge process
+# Find and stop the bridge process (listening socket only)
 for port in $(seq 49620 49629); do
-  pid=$(lsof -ti :$port 2>/dev/null)
+  curl -s http://127.0.0.1:$port/health 2>/dev/null | grep -q '"easyeda-bridge"' || continue
+  pid=$(lsof -ti tcp:$port -sTCP:LISTEN 2>/dev/null)
   if [ -n "$pid" ]; then
     kill $pid
     echo "Bridge stopped (PID: $pid, Port: $port)"
     break
   fi
 done
+```
+
+Windows (PowerShell):
+
+```powershell
+# Find and stop the bridge process (listening socket only)
+foreach ($port in 49620..49629) {
+  try { $health = Invoke-RestMethod -TimeoutSec 2 "http://127.0.0.1:$port/health" } catch { continue }
+  if ($health.service -ne 'easyeda-bridge') { continue }
+  $conn = Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue | Select-Object -First 1
+  if ($conn) {
+    Stop-Process -Id $conn.OwningProcess
+    "Bridge stopped (PID: $($conn.OwningProcess), Port: $port)"
+    break
+  }
+}
 ```
